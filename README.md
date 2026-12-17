@@ -23,6 +23,8 @@ See [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for platfor
 
 The [Windows Desktop workflow](.github/workflows/mob-deep-windows.yml) runs on manual request. With an empty publish field, a hosted Windows x64 runner builds the app, runs the Rust and offline checks and launches the packaged GUI. The test uses synthetic data, an isolated WebView2 profile, a loopback-only debugging connection and the real reader process. It exercises imports, image ordering, sharing, revocation, a restart, file downloads, deletion and backup restore. It checks database integrity after the app exits.
 
+A second clean Windows runner opens the standalone app with its default storage and no debugging flags, verifies all 32 rendered sample previews and closes its window normally.
+
 A passing build produces executable hashes, UI screenshots and a ZIP. To promote those exact files, a maintainer selects the successful run ID on the same commit. This publication step checks the hashes before creating a GitHub preview. It does not rebuild the binaries.
 
 ## Credits
