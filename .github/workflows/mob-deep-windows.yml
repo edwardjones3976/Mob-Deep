@@ -1,64 +1,45 @@
 name: Windows Desktop
 on:
   workflow_dispatch:
-    inputs:
-      publish_run:
-        description: Successful run ID for this exact commit, or leave empty to build and test
-        required: false
-        type: string
-        default: ''
 
 permissions:
+  actions: read
   contents: read
 
 jobs:
-  desktop:
-    if: inputs.publish_run == ''
+  diagnostic:
     runs-on: windows-2025
-    timeout-minutes: 40
+    timeout-minutes: 10
     defaults:
       run:
         shell: python
     env:
-      CARGO_BUILD_JOBS: '3'
-      CARGO_TERM_COLOR: never
       PYTHONUTF8: '1'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Identify platform and compile both programs
-        working-directory: desktop
-        run: |
-          import os, platform, subprocess, shutil
-          from pathlib import Path
-          print(platform.platform(), platform.machine(), 'free GiB', shutil.disk_usage('.').free >> 30, flush=True)
-          for cmd in ('rustc -Vv', 'cargo -V', 'node --version'):
-              subprocess.run(cmd.split(), check=True)
-          if not Path('Cargo.lock').exists():
-              subprocess.run(['cargo', 'generate-lockfile'], check=True)
-          subprocess.run(['cargo','build','--bins','--release','--locked'], check=True)
-      - name: Run native and offline tests
-        working-directory: desktop
-        run: |
-          import sys, subprocess
-          for cmd in (['cargo','test','--release','--locked'], ['node','check_ui.mjs'],
-                      ['node','check_ui.mjs','--mobile'], ['node','check_transfer.mjs'],
-                      [sys.executable,'check_sql.py'], [sys.executable,'check_mcp.py']):
-              subprocess.run(cmd, check=True)
-      - name: Retain resolved dependencies
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: Mob-Deep-Windows-initial-check
+          github-token: ${{ github.token }}
+          run-id: 50013614899
+          path: desktop/target/release
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: dependency-lock
-          path: desktop/Cargo.lock
-          retention-days: 7
-          if-no-files-found: warn
-      - name: Drive the packaged WebView2 and the native stdio reader
+          github-token: ${{ github.token }}
+          run-id: 50013614899
+          path: desktop
+      - name: Identify isolated runtime and test existing binary
         working-directory: desktop
         timeout-minutes: 7
         run: |
-          import subprocess, sys
+          import os, sys, subprocess
+          from pathlib import Path
+          for k in ('ProgramFiles(x86)', 'ProgramFiles','LOCALAPPDATA'):
+              base = Path(os.environ[k])/'Microsoft/EdgeWebView/Application'
+              print('WebView2', k, [p.parent.name for p in base.glob('*/msedgewebview2.exe')], flush=True)
           subprocess.run([sys.executable,'-I','windows_check.py'], check=True)
       - name: Keep UI captures and observations
         if: always()
@@ -68,81 +49,3 @@ jobs:
           path: desktop/evidence
           retention-days: 14
           if-no-files-found: warn
-      - name: Retain the tested binaries
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: Mob-Deep-Windows-x64
-          path: desktop/distribution/
-          retention-days: 14
-          if-no-files-found: error
-          compression-level: 0
-
-  publish:
-    if: inputs.publish_run != '' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    timeout-minutes: 8
-    permissions:
-      actions: read
-      contents: write
-    defaults:
-      run:
-        shell: python
-    env:
-      BUILD_RUN: ${{ inputs.publish_run }}
-      PROJECT: ${{ github.repository }}
-    steps:
-      - name: Require the completed Windows build at this commit
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          import os, json, subprocess
-          n, repo = os.environ["BUILD_RUN"], os.environ["PROJECT"]
-          assert n.isascii() and n.isdigit()
-          r = json.loads(subprocess.check_output(["gh","api",f"repos/{repo}/actions/runs/{n}"]))
-          assert r['head_sha'] == os.environ['GITHUB_SHA'] and r['head_branch'] == 'main'
-          assert r['path'] == '.github/workflows/mob-deep-windows.yml'
-          assert r['event'] == 'workflow_dispatch' and r['conclusion'] == 'success'
-          print("Verified Windows run", n, r['head_sha'])
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: Mob-Deep-Windows-x64
-          github-token: ${{ github.token }}
-          run-id: ${{ inputs.publish_run }}
-          path: packages
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: dependency-lock
-          github-token: ${{ github.token }}
-          run-id: ${{ inputs.publish_run }}
-          path: deps
-      - name: Verify and publish the same files without rebuilding
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          import os, subprocess, json, hashlib, zipfile
-          from pathlib import Path
-          p = Path('packages')
-          names = ['mob-deep.exe','mob-deep-mcp.exe']
-          archive = 'Mob-Deep-Windows-x64.zip'
-          proof = json.loads((p/'verification.json').read_text())
-          assert proof['commit'] == os.environ['GITHUB_SHA'] and proof['run'] == os.environ['BUILD_RUN']
-          assert proof['fixture_removed'] and proof['journey']['complete'] and not proof['journey']['exceptions']
-          assert proof['database']['integrity']=='ok' and proof['database']['shared']==0
-          def digest(path):
-              return hashlib.sha256(path.read_bytes()).hexdigest()
-          assert digest(Path('deps/Cargo.lock')) == proof['lockfile']
-          sums = {line[66:]:line[:64] for line in (p/'SHA256SUMS.txt').read_text().splitlines()}
-          for name in [*names,archive,'verification.json','Read me.txt']:
-              assert sums[name] == digest(p/name)
-          with zipfile.ZipFile(p/archive) as package:
-              assert sorted(package.namelist()) == sorted('Mob-Deep/'+n for n in [*names,'Read me.txt','verification.json'])
-              for name in names:
-                  assert sums[name]==proof['files'][name]['sha256']==hashlib.sha256(package.read('Mob-Deep/'+name)).hexdigest()
-          tag = 'v0.2.0-preview.' + os.environ['BUILD_RUN']
-          assets = [str(p/n) for n in [archive,*names,'SHA256SUMS.txt','verification.json']]
-          notes = ('Windows x64 desktop preview. Download mob-deep.exe or the ZIP with the optional MCP server. '
-                   'Microsoft Edge WebView2 is required. The binaries are unsigned. '
-                   'Verification and checksums are included. The dependency lock belongs in desktop/ for repeat builds.')
-          subprocess.run(['gh','release','create',tag,'--repo',os.environ['PROJECT'],'--target',proof['commit'],
-              '--prerelease','--title','Mob-Deep Desktop 0.2.0 Windows x64','--notes',notes,
-              *assets,'deps/Cargo.lock'],check=True)

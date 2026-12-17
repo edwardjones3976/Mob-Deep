@@ -84,17 +84,25 @@ async function launch() {
   const port=reserved.address().port
   await new Promise(ok=>reserved.close(ok))
   const profile=join(root,'webview-'+(++launches))
-  gui=spawn(guiPath,[],{cwd:binary,windowsHide:true,stdio:['ignore','ignore','inherit'],env:{...env,
+  gui=spawn(guiPath,[],{cwd:binary,windowsHide:false,stdio:['ignore','ignore','inherit'],env:{...env,
     WEBVIEW2_USER_DATA_FOLDER:profile,
     WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:'--remote-debugging-address=127.0.0.1 --remote-debugging-port='+port+' --no-first-run'}})
   await once(gui,'spawn')
+  let last
+  function observe(state) {
+    state=JSON.stringify({state,profile:existsSync(profile),database:existsSync(join(root,'library.sqlite3'))})
+    if(state!==last){console.log('WebView2 discovery',state);last=state}
+  }
   const page=await until(async()=>{
     if(gui.exitCode!==null)throw Error('Desktop exited at startup '+gui.exitCode)
     try{
       const res=await fetch('http://127.0.0.1:'+port+'/json/list',{signal:AbortSignal.timeout(1200)})
-      return (await res.json()).find(x=>x.type==='page' && /^(https?:\/\/tauri\.localhost|tauri:\/\/localhost)(\/|$)/.test(x.url))
-    }catch{return null}
-  },'local packaged page on WebView2',60000)
+      if(!res.ok){observe(res.status);return null}
+      const targets=await res.json()
+      observe(targets.map(x=>[x.type,x.url?.split(/[?#]/)[0]?.slice(0,100)]))
+      return targets.find(x=>['page','webview'].includes(x.type) && /^(https?:\/\/tauri\.localhost|tauri:\/\/localhost)(\/|$)/.test(x.url))
+    }catch(e){observe(e.cause?.code||e.message);return null}
+  },'local packaged page on WebView2',30000)
   const ws=new URL(page.webSocketDebuggerUrl)
   assert.equal(ws.protocol,'ws:')
   assert(['127.0.0.1','localhost'].includes(ws.hostname)&& Number(ws.port)===port)
