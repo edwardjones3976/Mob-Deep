@@ -19,6 +19,12 @@ Launch `target/release/mob-deep.exe` first. Once the database is ready, the opti
 
 See [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for platform dependencies. The browser-only editions do not depend on a Rust installation.
 
+## Windows acceptance
+
+The [Windows Desktop workflow](.github/workflows/mob-deep-windows.yml) runs on manual request. With an empty publish field, a hosted Windows x64 runner builds the app, runs the Rust and offline checks and launches the packaged GUI. The test uses synthetic data, an isolated WebView2 profile, a loopback-only debugging connection and the real reader process. It exercises imports, image ordering, sharing, revocation, a restart, file downloads, deletion and backup restore. It checks database integrity after the app exits.
+
+A passing build produces executable hashes, UI screenshots and a ZIP. To promote those exact files, a maintainer selects the successful run ID on the same commit. This publication step checks the hashes before creating a GitHub preview. It does not rebuild the binaries.
+
 ## Credits
 
 Codex developed the shared application, native backend and integration. Antigravity authored the mobile interface. All samples are original illustrations.
