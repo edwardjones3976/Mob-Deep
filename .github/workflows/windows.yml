@@ -1,0 +1,58 @@
+name: Windows Desktop
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    runs-on: windows-2025
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: python
+    env:
+      CARGO_BUILD_JOBS: '3'
+      CARGO_TERM_COLOR: never
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Identify platform and compile both programs
+        working-directory: desktop
+        run: |
+          import os, platform, subprocess, shutil
+          from pathlib import Path
+          print(platform.platform(), platform.machine(), 'free GiB', shutil.disk_usage('.').free >> 30, flush=True)
+          for cmd in ('rustc -Vv', 'cargo -V', 'node --version'):
+              subprocess.run(cmd.split(), check=True)
+          if not Path('Cargo.lock').exists():
+              subprocess.run(['cargo', 'generate-lockfile'], check=True)
+          subprocess.run(['cargo','build','--bins','--release','--locked'], check=True)
+      - name: Run native and offline tests
+        working-directory: desktop
+        run: |
+          import sys, subprocess
+          for cmd in (['cargo','test','--release','--locked'], ['node','check_ui.mjs'],
+                      ['node','check_ui.mjs','--mobile'], ['node','check_transfer.mjs'],
+                      [sys.executable,'check_sql.py'], [sys.executable,'check_mcp.py']):
+              subprocess.run(cmd, check=True)
+      - name: Retain resolved dependencies
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dependency-lock
+          path: desktop/Cargo.lock
+          retention-days: 7
+          if-no-files-found: warn
+      - name: Retain binaries for initial verification
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Mob-Deep-Windows-initial-check
+          path: |
+            desktop/target/release/mob-deep.exe
+            desktop/target/release/mob-deep-mcp.exe
+          retention-days: 3
+          if-no-files-found: error

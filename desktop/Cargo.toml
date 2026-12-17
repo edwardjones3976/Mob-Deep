@@ -1,0 +1,33 @@
+[package]
+name = "mob-deep"
+version = "0.2.0"
+edition = "2021"
+default-run = "mob-deep"
+autobins = false
+
+[[bin]]
+name = "mob-deep"
+path = "src/main.rs"
+required-features = ["desktop"]
+
+[[bin]]
+name = "mob-deep-mcp"
+path = "src/bin/mcp.rs"
+
+[features]
+default = ["desktop", "custom-protocol"]
+custom-protocol = ["tauri/custom-protocol"]
+desktop = ["dep:tauri", "dep:tauri-build", "dep:png"]
+
+[dependencies]
+base64 = "0.22"
+dirs = "6"
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }
+rusqlite = { version = "0.37", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri = { version = "2", optional = true }
+
+[build-dependencies]
+tauri-build = { version = "2", optional = true }
+png = { version = "0.17", optional = true }
